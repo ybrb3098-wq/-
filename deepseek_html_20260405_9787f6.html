@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Страх за дверью - 3D FPS с циферблатом</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+            cursor: crosshair;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.75);
+            padding: 12px 24px;
+            border-radius: 8px;
+            backdrop-filter: blur(4px);
+            border-left: 4px solid #ff3300;
+            pointer-events: none;
+            font-weight: bold;
+            color: #ffcccc;
+            z-index: 100;
+            font-family: monospace;
+        }
+        #click-counter {
+            font-size: 28px;
+            color: #ff5555;
+            text-shadow: 0 0 5px red;
+        }
+        #key-hint {
+            position: absolute;
+            bottom: 120px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: black;
+            color: gold;
+            padding: 10px 20px;
+            border-radius: 30px;
+            font-size: 18px;
+            font-family: monospace;
+            border: 2px solid gold;
+            white-space: nowrap;
+            z-index: 150;
+            display: none;
+            pointer-events: none;
+        }
+        #controls-info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.5);
+            color: #aaa;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-family: monospace;
+            pointer-events: none;
+            z-index: 100;
+        }
+        .fear-message {
+            position: absolute;
+            top: 30%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            color: red;
+            font-size: 24px;
+            font-weight: bold;
+            padding: 20px 40px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 300;
+            pointer-events: none;
+            font-family: monospace;
+            white-space: nowrap;
+            border: 2px solid red;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        #interact-hint {
+            position: absolute;
+            bottom: 30%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.7);
+            color: #ffaa66;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 16px;
+            font-family: monospace;
+            font-weight: bold;
+            white-space: nowrap;
+            z-index: 150;
+            pointer-events: none;
+            border: 1px solid #ffaa66;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        </style>
+</head>
+<body>
+    <div id="ui">
+        🔥 СТРАХ: <span id="click-counter">0</span> / 100<br>
+        🧠 Наведись на красную кнопку → ЛКМ / E
+    </div>
+    <div id="key-hint">🗝️ КЛЮЧ УПАЛ! Наведись и нажми [E] / ЛКМ</div>
+    <div id="controls-info">🎮 WASD - движение | Мышь - осмотр | ЛКМ / E - взаимодействие</div>
+    <div id="interact-hint"></div>
+    <div id="fear-popup" class="fear-message"></div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+        
+        // --- СЦЕНА И КАМЕРА ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050510);
+        scene.fog = new THREE.FogExp2(0x050510, 0.02);
+        
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 1000);
+        const controls = new PointerLockControls(camera, document.body);
+        document.body.addEventListener('click', () => controls.lock());
+        controls.getObject().position.set(0, 1.6, 1.2);
+        scene.add(controls.getObject());
+        
+        // --- КОМНАТА ---
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x2c1e1a, roughness: 0.7 });
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x1f1512, roughness: 0.9 });
+        
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), floorMat);
+        floor.rotation.x = -Math.PI/2;
+        floor.position.y = -0.05;
+        floor.receiveShadow = true;
+        scene.add(floor);
+        
+        const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0x331c1c }));
+        ceiling.rotation.x = Math.PI/2;
+        ceiling.position.y = 2.9;
+        scene.add(ceiling);
+        
+        // стены
+        const back = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 0.2), wallMat);
+        back.position.set(0, 1.5, -2.9);
+        back.receiveShadow = true;
+        scene.add(back);
+        
+        const left = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3, 6), wallMat);
+        left.position.set(-2.9, 1.5, 0);
+        left.receiveShadow = true;
+        scene.add(left);
+        
+        const right = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3, 6), wallMat);
+        right.position.set(2.9, 1.5, 0);
+        right.receiveShadow = true;
+        scene.add(right);
+        
+        const front = new THREE.Mesh(new THREE.BoxGeometry(6, 2.2, 0.2), wallMat);
+        front.position.set(0, 1.1, 2.9);
+        front.receiveShadow = true;
+        scene.add(front);
+        
+        // --- ДВЕРЬ ---
+        const doorMat = new THREE.MeshStandardMaterial({ color: 0x6b3e1c, roughness: 0.5 });
+        const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.1, 0.15), doorMat);
+        door.position.set(0, 1.05, 2.85);
+        door.castShadow = true;
+        scene.add(door);
+        
+        const lock = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 16), new THREE.MeshStandardMaterial({ color: 0xaa8866, metalness: 0.7 }));
+        lock.position.set(0.45, 1.2, 2.92);
+        lock.rotation.z = Math.PI/2;
+        scene.add(lock);
+        
+        // --- 3D ЦИФЕРБЛАТ (цилиндр с обновляемым текстом)---
+        const dialCanvas = document.createElement('canvas');
+        dialCanvas.width = 512;
+        dialCanvas.height = 512;
+        const dialCtx = dialCanvas.getContext('2d');
+        dialCtx.fillStyle = '#111';
+        dialCtx.fillRect(0, 0, 512, 512);
+        dialCtx.font = 'Bold 180px monospace';
+        dialCtx.fillStyle = '#ff5500';
+        dialCtx.fillText('0', 200, 350);
+        const dialTexture = new THREE.CanvasTexture(dialCanvas);
+        const dialCylinder = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.35, 0.35, 0.1, 32),
+            new THREE.MeshStandardMaterial({ map: dialTexture, metalness: 0.3, roughness: 0.2 })
+        );
+        dialCylinder.position.set(-0.45, 1.2, 2.93);
+        dialCylinder.rotation.x = 0;
+        scene.add(dialCylinder);
+        
+        function updateDialTexture(value) {
+            dialCtx.fillStyle = '#111';
+            dialCtx.fillRect(0, 0, 512, 512);
+            dialCtx.font = 'Bold 180px monospace';
+            dialCtx.fillStyle = value > 80 ? '#ff3300' : '#ffaa55';
+            dialCtx.fillText(value.toString(), 200, 350);
+            dialTexture.needsUpdate = true;
+        }
+        
+        // --- КНОПКА (3D) ---
+        const buttonBase = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.2, 0.7), new THREE.MeshStandardMaterial({ color: 0xaa3333, emissive: 0x220000 }));
+        buttonBase.position.set(0, 0.1, 0);
+        buttonBase.castShadow = true;
+        scene.add(buttonBase);
+        
+        const buttonTop = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.15, 0.6), new THREE.MeshStandardMaterial({ color: 0xff4444, emissive: 0x441111 }));
+        buttonTop.position.set(0, 0.2, 0);
+        buttonTop.castShadow = true;
+        scene.add(buttonTop);
+        
+        const buttonGlow = new THREE.PointLight(0xff3300, 0.5, 3);
+        buttonGlow.position.set(0, 0.3, 0);
+        scene.add(buttonGlow);
+        
+        // --- КЛЮЧ (модель) ---
+        let keyMesh = null;
+        let keyDropped = false;
+        let keyPicked = false;
+        let hasKey = false;
+        let doorOpened = false;
+        
+        function createKeyModel() {
+            const group = new THREE.Group();
+            const stem = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.35, 0.08), new THREE.MeshStandardMaterial({ color: 0xffcc66, metalness: 0.9 }));
+            stem.position.y = 0;
+            const bow = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 12, 24), new THREE.MeshStandardMaterial({ color: 0xffaa44, metalness: 0.8 }));
+            bow.position.y = 0.18;
+            group.add(stem, bow);
+            group.position.set(1.5, 0.3, 1.8);
+            group.castShadow = true;
+            return group;
+        }
+        
+        // --- СВЕТ ---
+        const ambientLight = new THREE.AmbientLight(0x332222);
+        scene.add(ambientLight);
+        const mainLight = new THREE.DirectionalLight(0xffccaa, 1.0);
+        mainLight.position.set(3, 5, 2);
+        mainLight.castShadow = true;
+        scene.add(mainLight);
+        const fillLight = new THREE.PointLight(0x664422, 0.4);
+        fillLight.position.set(1, 2, 1);
+        scene.add(fillLight);
+        
+        // --- ПЫЛЬ ---
+        const particleCount = 400;
+        const particleGeo = new THREE.BufferGeometry();
+        const positions = new Float32Array(particleCount * 3);
+        for (let i = 0; i < particleCount; i++) {
+            positions[i*3] = (Math.random() - 0.5) * 5.5;
+            positions[i*3+1] = Math.random() * 2.5;
+            positions[i*3+2] = (Math.random() - 0.5) * 5;
+        }
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const particleMat = new THREE.PointsMaterial({ color: 0xaa8866, size: 0.025, transparent: true, opacity: 0.4 });
+        const particles = new THREE.Points(particleGeo, particleMat);
+        scene.add(particles);
+        
+        // --- ЗВУКИ (поддержка внешних mp3)---
+        let audioCtx = null;
+        let knockSound = null, screamSound = null, keyPickSound = null, doorCreakSound = null;
+        let isAudioAllowed = false;
+        
+        function loadSound(url, fallback) {
+            const audio = new Audio();
+            audio.volume = 0.6;
+            audio.src = url;
+            audio.load();
+            audio.onerror = () => { console.warn(`No ${url}, use synth`); if(fallback) fallback(); };
+            return audio;
+        }
+        
+        function initAudio() {
+            if(audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const synthKnock = () => { /* синтез */ const src = audioCtx.createBufferSource(); const buf = audioCtx.createBuffer(1, audioCtx.sampleRate*0.5, audioCtx.sampleRate); const d = buf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.sin(440*Math.PI*2*i/audioCtx.sampleRate)*Math.exp(-i/(audioCtx.sampleRate*0.1)); src.buffer=buf; src.connect(audioCtx.destination); src.start(); };
+            const synthScream = () => { const src = audioCtx.createBufferSource(); const buf = audioCtx.createBuffer(1, audioCtx.sampleRate*1.2, audioCtx.sampleRate); const d = buf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1; src.buffer=buf; src.connect(audioCtx.destination); src.start(); };
+            const synthKey = () => { const src = audioCtx.createBufferSource(); const buf = audioCtx.createBuffer(1, audioCtx.sampleRate*0.3, audioCtx.sampleRate); const d = buf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.sin(880*Math.PI*2*i/audioCtx.sampleRate)*Math.exp(-i/(audioCtx.sampleRate*0.1)); src.buffer=buf; src.connect(audioCtx.destination); src.start(); };
+            const synthDoor = () => { const src = audioCtx.createBufferSource(); const buf = audioCtx.createBuffer(1, audioCtx.sampleRate*1.0, audioCtx.sampleRate); const d = buf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.sin(200*Math.PI*2*i/audioCtx.sampleRate)*Math.exp(-i/(audioCtx.sampleRate*0.5)); src.buffer=buf; src.connect(audioCtx.destination); src.start(); };
+            
+            const knockAudio = loadSound('knock.mp3', ()=>{ knockSound = synthKnock; });
+            const screamAudio = loadSound('scream.mp3', ()=>{ screamSound = synthScream; });
+            const keyAudio = loadSound('key.mp3', ()=>{ keyPickSound = synthKey; });
+            const doorAudio = loadSound('door.mp3', ()=>{ doorCreakSound = synthDoor; });
+            
+            knockSound = () => { if(!audioCtx) return; if(knockAudio.src) knockAudio.play().catch(()=>synthKnock()); else synthKnock(); };
+            screamSound = () => { if(!audioCtx) return; if(screamAudio.src) screamAudio.play().catch(()=>synthScream()); else synthScream(); };
+            keyPickSound = () => { if(!audioCtx) return; if(keyAudio.src) keyAudio.play().catch(()=>synthKey()); else synthKey(); };
+            doorCreakSound = () => { if(!audioCtx) return; if(doorAudio.src) doorAudio.play().catch(()=>synthDoor()); else synthDoor(); };
+        }
+        function enableAudio() { if(isAudioAllowed) return; if(audioCtx && audioCtx.state==='suspended') audioCtx.resume(); else if(!audioCtx) initAudio(); isAudioAllowed=true; }
+        window.addEventListener('click', enableAudio);
+        window.addEventListener('keydown', enableAudio);
+        
+        // --- ИГРОВОЕ СОСТОЯНИЕ ---
+        let clickCount = 0;
+        const counterSpan = document.getElementById('click-counter');
+        const keyHintDiv = document.getElementById('key-hint');
+        const fearPopup = document.getElementById('fear-popup');
+        const interactHint = document.getElementById('interact-hint');
+        
+        function showMessage(text) {
+            fearPopup.style.opacity = '1';
+            fearPopup.innerHTML = text;
+            setTimeout(() => { fearPopup.style.opacity = '0'; }, 2000);
+        }
+        
+        function updateHorror() {
+            const intensity = Math.max(0.2, 1.0 - clickCount/120);
+            mainLight.intensity = intensity;
+            ambientLight.intensity = 0.3 - Math.min(0.25, clickCount/200);
+            scene.fog.density = 0.02 + clickCount/300;
+            scene.background.setHex(0x020210).lerp(new THREE.Color(0x1a0000), clickCount/100);
+            buttonGlow.intensity = 0.4 + clickCount/60;
+            particleMat.color.setHex(clickCount > 60 ? 0xff6666 : 0xaa8866);
+            updateDialTexture(clickCount);
+        }
+        
+        function onButtonClick() {
+            if(doorOpened) { showMessage("Дверь открыта."); return; }
+            if(clickCount >= 100) { showMessage("Ключ уже упал, подбери его!"); return; }
+            clickCount++;
+            counterSpan.innerText = clickCount;
+            updateHorror();
+            
+            buttonTop.position.y = 0.08;
+            setTimeout(() => buttonTop.position.y = 0.2, 120);
+            buttonGlow.intensity = 1.2;
+            setTimeout(() => buttonGlow.intensity = 0.4 + clickCount/60, 200);
+            
+            if(clickCount === 20) showMessage("⚫ СТРАХ СГУЩАЕТСЯ...");
+            if(clickCount === 50) {
+                showMessage("👊 ТУК-ТУК! СТУК В ДВЕРЬ!");
+                if(isAudioAllowed && knockSound) knockSound();
+                door.position.z = 2.87;
+                setTimeout(() => door.position.z = 2.85, 150);
+                setTimeout(() => { if(isAudioAllowed && knockSound) knockSound(); }, 400);
+            }
+            if(clickCount === 90) {
+                showMessage("😱 КРИКИ ИЗ СТЕН!");
+                if(isAudioAllowed && screamSound) screamSound();
+                const redFlash = new THREE.PointLight(0xff0000, 1.5, 6);
+                redFlash.position.set(0, 1.2, 1.5);
+                scene.add(redFlash);
+                setTimeout(() => scene.remove(redFlash), 800);
+            }
+            if(clickCount === 100 && !keyDropped) {
+                keyDropped = true;
+                keyMesh = createKeyModel();
+                scene.add(keyMesh);
+                keyHintDiv.style.display = 'block';
+                showMessage("🗝️ КЛЮЧ УПАЛ! Наведись и нажми E / ЛКМ");
+                if(isAudioAllowed && keyPickSound) keyPickSound();
+                const glowKey = new THREE.PointLight(0xffaa44, 0.7, 2);
+                glowKey.position.copy(keyMesh.position);
+                scene.add(glowKey);
+                setTimeout(() => scene.remove(glowKey), 2000);
+            }
+        }
+        
+        // --- RAYCASTER ДЛЯ ВЗАИМОДЕЙСТВИЯ (прицел)---
+        const raycaster = new THREE.Raycaster();
+        const interactDistance = 2.2;
+        
+        function getInteractable() {
+            const arr = [];
+            if(!doorOpened && clickCount < 100) arr.push(buttonTop, buttonBase);
+            if(keyDropped && !keyPicked && keyMesh) arr.push(keyMesh);
+            if(hasKey && !doorOpened) arr.push(door);
+            return arr;
+        }
+        
+        function updateRaycaster() {
+            if(!controls.isLocked) { interactHint.style.opacity = '0'; return; }
+            const camObj = controls.getObject();
+            const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camObj.quaternion);
+            raycaster.set(camObj.position, dir);
+            const hits = raycaster.intersectObjects(getInteractable());
+            if(hits.length) {
+                const obj = hits[0].object;
+                let text = "";
+                if(obj === buttonTop || obj === buttonBase) text = "🔘 Нажать кнопку (ЛКМ / E)";
+                else if(obj === keyMesh) text = "🗝️ Подобрать ключ";
+                else if(obj === door && hasKey && !doorOpened) text = "🚪 Открыть дверь";
+                interactHint.style.opacity = '1';
+                interactHint.innerHTML = text;
+            } else {
+                interactHint.style.opacity = '0';
+            }
+        }
+        
+        function handleInteract() {
+            if(!controls.isLocked) return;
+            const camObj = controls.getObject();
+            const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camObj.quaternion);
+            raycaster.set(camObj.position, dir);
+            const hits = raycaster.intersectObjects(getInteractable());
+            if(hits.length === 0) return;
+            const obj = hits[0].object;
+            
+            if((obj === buttonTop || obj === buttonBase) && clickCount < 100 && !doorOpened) {
+                onButtonClick();
+            }
+            else if(obj === keyMesh && keyDropped && !keyPicked) {
+                hasKey = true;
+                keyPicked = true;
+                scene.remove(keyMesh);
+                keyHintDiv.style.display = 'none';
+                showMessage("🔑 КЛЮЧ ПОДОБРАН! Теперь открой дверь");
+                if(isAudioAllowed && keyPickSound) keyPickSound();
+            }
+            else if(obj === door && hasKey && !doorOpened) {
+                doorOpened = true;
+                if(isAudioAllowed && doorCreakSound) doorCreakSound();
+                let angle = 0;
+                const openInt = setInterval(() => {
+                    if(angle < Math.PI/1.8) {
+                        angle += 0.05;
+                        door.rotation.y = angle;
+                        door.position.z = 2.9 + angle*0.3;
+                    } else clearInterval(openInt);
+                }, 20);
+                lock.visible = false;
+                dialCylinder.visible = false;
+                showMessage("ДВЕРЬ ОТКРЫТА... ЗА НЕЙ СТЕНА.");
+                if(keyMesh) scene.remove(keyMesh);
+                keyHintDiv.style.display = 'none';
+                interactHint.style.opacity = '0';
+            }
+        }
+        
+        // --- УПРАВЛЕНИЕ WASD (относительно камеры, строго по полу)---
+        const keyState = { KeyW: false, KeyS: false, KeyA: false, KeyD: false };
+        window.addEventListener('keydown', (e) => {
+            if(keyState.hasOwnProperty(e.code)) keyState[e.code] = true;
+            if(e.code === 'KeyE' || e.code === 'KeyU') { e.preventDefault(); handleInteract(); }
+        });
+        window.addEventListener('keyup', (e) => { if(keyState.hasOwnProperty(e.code)) keyState[e.code] = false; });
+        window.addEventListener('mousedown', (e) => { if(e.button === 0 && controls.isLocked) { e.preventDefault(); handleInteract(); } });
+        
+        function movePlayer(deltaTime) {
+            const speed = 3.5 * deltaTime;
+            const camObj = controls.getObject();
+            const forward = new THREE.Vector3(0,0,-1).applyQuaternion(camObj.quaternion);
+            const right = new THREE.Vector3(1,0,0).applyQuaternion(camObj.quaternion);
+            forward.y = 0;
+            right.y = 0;
+            forward.normalize();
+            right.normalize();
+            let move = new THREE.Vector3(0,0,0);
+            if(keyState.KeyW) move.add(forward);
+            if(keyState.KeyS) move.sub(forward);
+            if(keyState.KeyD) move.add(right);
+            if(keyState.KeyA) move.sub(right);
+            move.multiplyScalar(speed);
+            let newPos = camObj.position.clone();
+            newPos.x += move.x;
+            newPos.z += move.z;
+            // коллизии со стенами
+            const limit = 2.6;
+            if(newPos.x < -limit) newPos.x = -limit;
+            if(newPos.x > limit) newPos.x = limit;
+            if(newPos.z < -2.6) newPos.z = -2.6;
+            if(newPos.z > 2.5) newPos.z = 2.5;
+            if(!doorOpened && newPos.z > 2.3 && Math.abs(newPos.x) < 0.9) newPos.z = 2.29;
+            camObj.position.copy(newPos);
+        }
+        
+        // --- КРОВАВЫЙ ОВЕРЛЕЙ ---
+        const overlayCanvas = document.createElement('canvas');
+        overlayCanvas.width = 512; overlayCanvas.height = 512;
+        const overlayCtx = overlayCanvas.getContext('2d');
+        const overlayTexture = new THREE.CanvasTexture(overlayCanvas);
+        const overlayPlane = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.MeshBasicMaterial({ map: overlayTexture, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+        overlayPlane.position.set(0,0,-0.5);
+        overlayPlane.renderOrder = 999;
+        camera.add(overlayPlane);
+        
+        function updateBlood() {
+            let intensity = Math.min(0.6, clickCount/120);
+            if(clickCount > 85) intensity = 0.45;
+            if(doorOpened) intensity = 0.1;
+            overlayCtx.clearRect(0,0,512,512);
+            if(intensity > 0.05) {
+                overlayCtx.fillStyle = `rgba(80,0,0,${intensity*0.6})`;
+                overlayCtx.fillRect(0,0,512,512);
+                overlayCtx.font = "40px monospace";
+                overlayCtx.fillStyle = `rgba(200,0,0,${intensity*0.8})`;
+                for(let i=0;i<intensity*20;i++) overlayCtx.fillText("💀", Math.random()*512, Math.random()*512);
+            }
+            overlayTexture.needsUpdate = true;
+            overlayPlane.material.opacity = Math.min(0.7, intensity);
+        }
+        
+        // --- МИГАНИЕ СВЕТА ---
+        setInterval(() => {
+            if(doorOpened) return;
+            mainLight.intensity = 0.1;
+            ambientLight.intensity = 0.05;
+            if(clickCount > 40) {
+                const flicker = new THREE.PointLight(0xff4400, 1.0);
+                flicker.position.set(0,1.2,1);
+                scene.add(flicker);
+                setTimeout(() => scene.remove(flicker), 200);
+                if(clickCount > 70 && isAudioAllowed && knockSound && Math.random()>0.6) knockSound();
+            }
+            setTimeout(() => { if(!doorOpened) updateHorror(); else mainLight.intensity = 1.0; }, 180);
+        }, 10000);
+        
+        // --- АНИМАЦИЯ ---
+        let lastTime = performance.now();
+        function animate() {
+            const now = performance.now();
+            let delta = Math.min(1/30, (now-lastTime)/1000);
+            lastTime = now;
+            if(controls.isLocked) {
+                movePlayer(delta);
+                updateRaycaster();
+            }
+            updateBlood();
+            if(keyMesh && !keyPicked) {
+                keyMesh.rotation.y += 0.02;
+                keyMesh.position.y = 0.3 + Math.sin(Date.now()*0.004)*0.05;
+            }
+            particles.rotation.y += 0.002;
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+        animate();
+        updateHorror();
+    </script>
+</body>
+</html>
